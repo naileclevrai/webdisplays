@@ -52,6 +52,8 @@ public final class LinkedScreenGroup {
     private boolean diagonalLayout;
     private int lastBrowserWidth = -1;
     private int lastBrowserHeight = -1;
+    private int lastLayoutWidth = -1;
+    private int lastLayoutHeight = -1;
     private boolean needsBrowserSync = true;
 
     public LinkedScreenGroup(LinkedScreenGroupManager.LinkedScreenKey key) {
@@ -171,6 +173,7 @@ public final class LinkedScreenGroup {
             browser.resize(width, height);
             lastBrowserWidth = width;
             lastBrowserHeight = height;
+            net.montoyo.wd.client.browser.BrowserFillManager.apply(browser);
         }
     }
 
@@ -236,19 +239,29 @@ public final class LinkedScreenGroup {
             return;
 
         ScreenData originScreen = origin.screen;
-        if (originScreen.browser == null) {
-            double dist = WebDisplays.PROXY.distanceTo(
-                    origin.blockEntity,
-                    Minecraft.getInstance().getEntityRenderDispatcher().camera.getPosition()
-            );
-            if (dist <= WebDisplays.INSTANCE.loadDistance2 * 16)
-                originScreen.ensureStandaloneBrowser(origin.blockEntity, true);
-        }
+        if (originScreen.browser == null && isGroupInLoadRange())
+            originScreen.createOwnedBrowser(origin.blockEntity, true);
 
         if (originScreen.browser == null)
             return;
 
         syncBrowsers(proxy);
+    }
+
+    private boolean isGroupInLoadRange() {
+        if (Minecraft.getInstance().getEntityRenderDispatcher().camera == null)
+            return false;
+
+        var cameraPos = Minecraft.getInstance().getEntityRenderDispatcher().camera.getPosition();
+        double maxDist = WebDisplays.INSTANCE.loadDistance2 * 16;
+
+        for (Entry entry : entries) {
+            if (entry.blockEntity == null)
+                continue;
+            if (WebDisplays.PROXY.distanceTo(entry.blockEntity, cameraPos) <= maxDist)
+                return true;
+        }
+        return false;
     }
 
     public void syncBrowsersIfNeeded(ClientProxy proxy) {
@@ -289,8 +302,8 @@ public final class LinkedScreenGroup {
                 continue;
 
             if (entry.screen.browser != originScreen.browser) {
-                if (entry.screen.browser != null && entry.screen.browser != originScreen.browser)
-                    entry.screen.releaseBrowser(entry.blockEntity);
+                if (entry.screen.browser != null)
+                    entry.screen.closeOwnedBrowser(entry.blockEntity);
                 entry.screen.browser = originScreen.browser;
             }
         }
@@ -412,20 +425,24 @@ public final class LinkedScreenGroup {
 
     private void computeResolution() {
         ScreenData ref = origin != null ? origin.screen : entries.get(0).screen;
-        int baseX = ref.resolution.x;
-        int baseY = ref.resolution.y;
+        int pxPerCellX = ref.resolution.x;
+        int pxPerCellY = ref.resolution.y;
         if (ref.size.x > 0)
-            baseX = Math.round((ref.resolution.x / (float) ref.size.x) * size.x);
+            pxPerCellX = Math.max(1, Math.round(ref.resolution.x / (float) ref.size.x));
         if (ref.size.y > 0)
-            baseY = Math.round((ref.resolution.y / (float) ref.size.y) * size.y);
+            pxPerCellY = Math.max(1, Math.round(ref.resolution.y / (float) ref.size.y));
 
-        if (baseX < 1)
-            baseX = 1;
-        if (baseY < 1)
-            baseY = 1;
+        int baseX = pxPerCellX * Math.max(1, size.x);
+        int baseY = pxPerCellY * Math.max(1, size.y);
 
         resolution = new Vector2i(baseX, baseY);
         effectiveResolution = computeEffectiveResolution(resolution);
+
+        if (size.x != lastLayoutWidth || size.y != lastLayoutHeight) {
+            lastLayoutWidth = size.x;
+            lastLayoutHeight = size.y;
+            needsBrowserSync = true;
+        }
     }
 
     private static Vector2i computeEffectiveResolution(Vector2i base) {

@@ -110,6 +110,13 @@ public final class ScreenTestPatternRenderer {
                     float gy = cellY + (subY - cellY);
                     nx = gx / Math.max(1, groupSize.x);
                     ny = gy / Math.max(1, groupSize.y);
+                } else if (groupEntry != null && groupSize != null) {
+                    float subFracX = (x1 - x0) > 0.0001f ? ((lx0 + lx1) * 0.5f - x0) / (x1 - x0) : 0.5f;
+                    float subFracY = (y1 - y0) > 0.0001f ? ((ly0 + ly1) * 0.5f - y0) / (y1 - y0) : 0.5f;
+                    float gx = groupEntry.offset.x + cellX + subFracX;
+                    float gy = groupEntry.offset.y + cellY + subFracY;
+                    nx = gx / Math.max(1, groupSize.x);
+                    ny = gy / Math.max(1, groupSize.y);
                 } else {
                     nx = (lx0 + lx1) * 0.5f + sw;
                     ny = (ly0 + ly1) * 0.5f + sh;

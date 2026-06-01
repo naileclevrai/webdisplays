@@ -340,27 +340,50 @@ public class ScreenData {
     }
 
     public void ensureStandaloneBrowser(ScreenBlockEntity be, boolean doAnim) {
-        if (browser == null)
-            createStandaloneBrowser(be, doAnim);
+        if (browser != null)
+            return;
+
+        if (isLinked()) {
+            if (WebDisplays.PROXY instanceof ClientProxy proxy) {
+                proxy.ensureGroupsFresh();
+                LinkedScreenGroup group = proxy.getLinkedGroup(be, this);
+                if (group != null)
+                    group.ensureGroupBrowser(proxy);
+            }
+            return;
+        }
+
+        createBrowserInternal(be, doAnim);
+    }
+
+    /**
+     * Crée un browser Chromium détenu par cet écran. Réservé à l'origin d'un groupe lié
+     * ({@link LinkedScreenGroup}) ou aux écrans standalone.
+     */
+    public void createOwnedBrowser(ScreenBlockEntity be, boolean doAnim) {
+        if (browser != null)
+            return;
+        createBrowserInternal(be, doAnim);
     }
 
     public void createBrowser(ScreenBlockEntity be, boolean doAnim) {
-        if (WebDisplays.PROXY instanceof ClientProxy proxy) {
-            if (isLinked()) {
-                LinkedScreenGroup group = proxy.getLinkedGroup(be, this);
-                if (group != null) {
-                    group.ensureGroupBrowser(proxy);
-                    doTurnOnAnim = doAnim;
-                    turnOnTime = System.currentTimeMillis();
-                    return;
-                }
-            }
+        if (!(WebDisplays.PROXY instanceof ClientProxy proxy))
+            return;
 
-            createStandaloneBrowser(be, doAnim);
+        if (isLinked()) {
+            proxy.ensureGroupsFresh();
+            LinkedScreenGroup group = proxy.getLinkedGroup(be, this);
+            if (group != null)
+                group.ensureGroupBrowser(proxy);
+            doTurnOnAnim = doAnim;
+            turnOnTime = System.currentTimeMillis();
+            return;
         }
+
+        createBrowserInternal(be, doAnim);
     }
 
-    private void createStandaloneBrowser(ScreenBlockEntity be, boolean doAnim) {
+    private void createBrowserInternal(ScreenBlockEntity be, boolean doAnim) {
         String finalUrl = WebDisplays.applyBlacklist(url != null ? url : "https://www.google.com");
 
         // Use browser pooling - screens can share browsers if they display the same URL
@@ -387,9 +410,24 @@ public class ScreenData {
         // Initialize browser-side volume control for OS playback path
         net.montoyo.wd.client.audio.BrowserVolumeManager.initializeBrowser(browser);
         net.montoyo.wd.client.audio.BrowserVolumeManager.updateBrowserVolume(browser, this, be);
+        net.montoyo.wd.client.browser.BrowserFillManager.initialize(browser);
 
         doTurnOnAnim = doAnim;
         turnOnTime = System.currentTimeMillis();
+    }
+
+    /**
+     * Ferme le browser détenu par cet écran (libère le processus Chromium).
+     */
+    public void closeOwnedBrowser(ScreenBlockEntity be) {
+        if (browser == null || !(WebDisplays.PROXY instanceof ClientProxy proxy))
+            return;
+
+        net.montoyo.wd.client.audio.BrowserVolumeManager.silenceBrowser(browser);
+        Object screenId = be.getBlockPos().toString() + "_" + side.toString();
+        WDBrowser.releaseBrowser(browser, screenId);
+        browser = null;
+        proxy.notifyLinkChanged();
     }
 
     /**
@@ -397,25 +435,22 @@ public class ScreenData {
      * @param be The screen block entity
      */
     public void releaseBrowser(ScreenBlockEntity be) {
-        if (browser != null && WebDisplays.PROXY instanceof ClientProxy proxy) {
-            if (isLinked()) {
-                net.montoyo.wd.client.link.LinkedScreenGroup group = proxy.getLinkedGroup(be, this);
-                if (group != null && group.getOrigin() != null) {
-                    ScreenData origin = group.getOrigin().screen;
-                    if (origin != null && origin != this) {
-                        browser = null;
-                        return;
-                    } else if (origin == this) {
-                        group.onOriginDestroyed(proxy);
-                    }
+        if (browser == null || !(WebDisplays.PROXY instanceof ClientProxy proxy))
+            return;
+
+        if (isLinked()) {
+            LinkedScreenGroup group = proxy.getLinkedGroup(be, this);
+            if (group != null && group.getOrigin() != null) {
+                ScreenData origin = group.getOrigin().screen;
+                if (origin != null && origin != this) {
+                    browser = null;
+                    return;
+                } else if (origin == this) {
+                    group.onOriginDestroyed(proxy);
                 }
             }
-
-            net.montoyo.wd.client.audio.BrowserVolumeManager.silenceBrowser(browser);
-            Object screenId = be.getBlockPos().toString() + "_" + side.toString();
-            WDBrowser.releaseBrowser(browser, screenId);
-            browser = null;
-            proxy.notifyLinkChanged();
         }
+
+        closeOwnedBrowser(be);
     }
 }

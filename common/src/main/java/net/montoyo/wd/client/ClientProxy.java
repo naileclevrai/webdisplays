@@ -218,6 +218,11 @@ public class ClientProxy extends SharedProxy implements ResourceManagerReloadLis
 		return linkedScreenGroups.getGroup(be, scr);
 	}
 
+	/** Reconstruit les groupes liés immédiatement si nécessaire, puis resynchronise les browsers. */
+	public void ensureGroupsFresh() {
+		linkedScreenGroups.rebuildIfDirty(this);
+	}
+
 	/** Appelé quand un link change côté client : force un rebuild à la prochaine frame. */
 	public void notifyLinkChanged() {
 		linkedScreenGroups.markDirty();

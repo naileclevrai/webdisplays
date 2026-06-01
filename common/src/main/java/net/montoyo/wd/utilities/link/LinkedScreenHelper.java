@@ -181,6 +181,71 @@ public final class LinkedScreenHelper {
     }
 
     /**
+     * Quand un panneau rejoint un groupe en slave, copie URL / résolution / volume depuis l'origin existant.
+     */
+    public static void syncSlaveFromOrigin(Level level, ScreenBlockEntity slaveTe, ScreenData slaveScr) {
+        if (level == null || slaveTe == null || slaveScr == null || !slaveScr.isLinked() || slaveScr.linkOrigin)
+            return;
+
+        final ScreenBlockEntity[] originTe = {null};
+        final ScreenData[] originScr = {null};
+        final BlockSide[] originSide = {null};
+
+        forEachInGroup(level, slaveTe.getBlockPos(), slaveScr.linkId, slaveScr.side, slaveScr.rotation,
+                (tes, scr, side) -> {
+                    if (!scr.linkOrigin)
+                        return;
+                    if (originTe[0] == null || comparePos(tes.getBlockPos(), originTe[0].getBlockPos()) < 0) {
+                        originTe[0] = tes;
+                        originScr[0] = scr;
+                        originSide[0] = side;
+                    }
+                });
+
+        if (originTe[0] == null || originScr[0] == null)
+            return;
+
+        ScreenBlockEntity oTe = originTe[0];
+        ScreenData oScr = originScr[0];
+        BlockSide oSide = originSide[0];
+
+        if (oScr.url != null && !oScr.url.equals(slaveScr.url)) {
+            slaveScr.applyUrl(oScr.url);
+            if (!level.isClientSide) {
+                WDNetworkRegistry.INSTANCE.send(
+                        PacketDistributor.NEAR.with(() -> net.montoyo.wd.block.PeripheralBlock.point(level, slaveTe.getBlockPos())),
+                        S2CMessageScreenUpdate.setURL(slaveTe, slaveScr.side, slaveScr.url)
+                );
+            }
+        }
+
+        if (slaveScr.resolution.x != oScr.resolution.x || slaveScr.resolution.y != oScr.resolution.y) {
+            slaveScr.resolution = new Vector2i(oScr.resolution.x, oScr.resolution.y);
+            slaveScr.clampResolution();
+            if (!level.isClientSide) {
+                WDNetworkRegistry.INSTANCE.send(
+                        PacketDistributor.NEAR.with(() -> net.montoyo.wd.block.PeripheralBlock.point(level, slaveTe.getBlockPos())),
+                        S2CMessageScreenUpdate.setResolution(slaveTe, slaveScr.side, slaveScr.resolution)
+                );
+            }
+        }
+
+        if (slaveScr.volume != oScr.volume || slaveScr.autoVolume != oScr.autoVolume) {
+            slaveScr.volume = oScr.volume;
+            slaveScr.autoVolume = oScr.autoVolume;
+            if (!level.isClientSide) {
+                WDNetworkRegistry.INSTANCE.send(
+                        PacketDistributor.NEAR.with(() -> net.montoyo.wd.block.PeripheralBlock.point(level, slaveTe.getBlockPos())),
+                        S2CMessageScreenUpdate.volume(slaveTe, slaveScr.side, slaveScr.volume, slaveScr.autoVolume)
+                );
+            }
+        }
+
+        slaveTe.setChanged();
+        oTe.setChanged();
+    }
+
+    /**
      * Quand l'écran principal d'un groupe est détruit, promeut le panneau restant le plus bas.
      */
     public static void promoteNewOriginOnServer(Level level, BlockPos removedPos, ScreenData removedScr,

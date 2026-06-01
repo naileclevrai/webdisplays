@@ -150,17 +150,22 @@ public class ScreenBlockEntity extends BlockEntity {
     @Override
     public void handleUpdateTag(CompoundTag tag) {
         load(tag);
+        if (level != null && level.isClientSide && WebDisplays.PROXY instanceof ClientProxy proxy)
+            proxy.ensureGroupsFresh();
+
         for (ScreenData screen : screens) {
             if (screen.browser == null) {
                 if (screen.isLinked()) {
-                    if (screen.linkOrigin) {
-                        screen.createBrowser(this, false);
+                    if (WebDisplays.PROXY instanceof ClientProxy proxy) {
+                        LinkedScreenGroup group = proxy.getLinkedGroup(this, screen);
+                        if (group != null)
+                            group.ensureGroupBrowser(proxy);
                     }
                 } else {
                     screen.createBrowser(this, false);
                 }
             }
-            if (screen.browser != null && (!screen.isLinked() || screen.linkOrigin))
+            if (screen.browser != null && !screen.isLinked())
                 screen.browser.loadURL(screen.url);
         }
         updateAABB();
@@ -1233,6 +1238,12 @@ public class ScreenBlockEntity extends BlockEntity {
         } else {
             WDNetworkRegistry.INSTANCE.send(PacketDistributor.NEAR.with(() -> point(level, getBlockPos())),
                 S2CMessageScreenUpdate.link(this, side, newId, newMode, scr.linkOrigin));
+            if (!newId.isEmpty()) {
+                if (scr.linkOrigin)
+                    net.montoyo.wd.utilities.link.LinkedScreenHelper.propagateUrlFromOrigin(level, this, scr, scr.url);
+                else
+                    net.montoyo.wd.utilities.link.LinkedScreenHelper.syncSlaveFromOrigin(level, this, scr);
+            }
             setChanged();
         }
     }
@@ -1325,9 +1336,22 @@ public class ScreenBlockEntity extends BlockEntity {
     }
 
     public void activate() {
+        if (!(WebDisplays.PROXY instanceof ClientProxy proxy))
+            return;
+
+        proxy.ensureGroupsFresh();
+
         for (ScreenData screen : screens) {
-            if (screen.browser == null)
+            if (screen.browser != null)
+                continue;
+
+            if (screen.isLinked()) {
+                LinkedScreenGroup group = proxy.getLinkedGroup(this, screen);
+                if (group != null)
+                    group.ensureGroupBrowser(proxy);
+            } else {
                 screen.createBrowser(this, false);
+            }
         }
     }
 

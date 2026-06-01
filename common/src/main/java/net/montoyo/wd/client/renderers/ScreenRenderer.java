@@ -201,15 +201,10 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 			if (scr.browser == null && !showTestPattern) {
 				if (WebDisplays.PROXY instanceof ClientProxy proxy) {
 					if (scr.isLinked()) {
+						proxy.ensureGroupsFresh();
 						LinkedScreenGroup group = proxy.getLinkedGroup(te, scr);
 						if (group != null) {
 							group.ensureGroupBrowser(proxy);
-						} else if (scr.linkOrigin) {
-							double dist = WebDisplays.PROXY.distanceTo(te, Minecraft.getInstance().getEntityRenderDispatcher().camera.getPosition());
-							if (dist <= WebDisplays.INSTANCE.loadDistance2 * 16)
-								scr.createBrowser(te, true);
-							else
-								continue;
 						} else {
 							continue;
 						}
@@ -355,6 +350,20 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 				groupOffset.set(groupEntry.offset.x, groupEntry.offset.y, 0);
 			if (diagonalLayout)
 				curvedEdgeMask = 0;
+
+			// Mur lié : contenu bord à bord (sans la marge 2/16 des écrans standalone)
+			if (group != null && groupEntry != null) {
+				sw = ((float) scr.size.x) * 0.5f;
+				sh = ((float) scr.size.y) * 0.5f;
+				if (scr.rotation.isVertical) {
+					float tmp = sw;
+					sw = sh;
+					sh = tmp;
+				}
+				unitX = (sw * 2.0f) / scr.size.x;
+				unitY = (sh * 2.0f) / scr.size.y;
+			}
+
 			float invWidth = 1.0f / Math.max(1, groupSize.x);
 			float invHeight = 1.0f / Math.max(1, groupSize.y);
 			float[] diagUv = new float[4];

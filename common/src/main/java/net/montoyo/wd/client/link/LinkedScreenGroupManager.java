@@ -53,6 +53,12 @@ public final class LinkedScreenGroupManager {
         dirty = true;
     }
 
+    /** Rebuild immédiat si la structure a changé (avant création de browser). */
+    public void rebuildIfDirty(ClientProxy proxy) {
+        if (dirty)
+            rebuild(proxy);
+    }
+
     /**
      * Reconstruit les groupes uniquement si un changement a été signalé,
      * puis resynchronise les browsers.

@@ -38,6 +38,8 @@ public class DisplayHandler implements CefDisplayHandler {
 
             for (ScreenBlockEntity tes : proxy.getScreens())
                 tes.updateClientSideURL(browser, url);
+
+            net.montoyo.wd.client.browser.BrowserFillManager.apply(browser);
         }
 
         // enables a custom pointer lock api

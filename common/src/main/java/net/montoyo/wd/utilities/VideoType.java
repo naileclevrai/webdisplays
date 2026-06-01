@@ -114,7 +114,9 @@ public enum VideoType {
         if (this == YOUTUBE)
             format = autoplay ? "https://www.youtube.com/watch?v=%s&autoplay=1" : "https://www.youtube.com/watch?v=%s";
         else if (this == YOUTUBE_EMBED)
-            format = autoplay ? "https://www.youtube.com/embed/%s?autoplay=1" : "https://www.youtube.com/embed/%s";
+            format = autoplay
+                    ? "https://www.youtube.com/embed/%s?autoplay=1&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1"
+                    : "https://www.youtube.com/embed/%s?rel=0&modestbranding=1&iv_load_policy=3&playsinline=1";
         else
             return "";
 
