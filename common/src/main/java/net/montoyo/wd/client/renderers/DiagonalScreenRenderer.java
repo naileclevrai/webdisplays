@@ -27,6 +27,7 @@ import static net.montoyo.wd.client.renderers.ScreenRenderer.renderScreenCell;
  * Rendu unifié d'une chaîne diagonale : un seul browser, une colonne = une face de bloc (pas de plan géant).
  */
 public final class DiagonalScreenRenderer {
+    private static final float SCREEN_SURFACE_Z = 0.505f;
     private static final Vector3f mid = new Vector3f();
     private static final Vector3i tmpi = new Vector3i();
     private static final Vector3f tmpf = new Vector3f();
@@ -109,7 +110,7 @@ public final class DiagonalScreenRenderer {
                 DiagonalCornerHelper.mapDiagonalCellUv(entry.chainIndex, columnScr.size.x, columnScr.size.y,
                         x, y, groupSize.x, groupSize.y, diagUv);
 
-                renderScreenCell(builder, poseStack, shape.getPiece(x, y), 0.505f,
+                renderScreenCell(builder, poseStack, shape.getPiece(x, y), SCREEN_SURFACE_Z,
                         x0, x1, y0, y1, diagUv[0], diagUv[1], diagUv[2], diagUv[3]);
             }
         }
@@ -157,7 +158,7 @@ public final class DiagonalScreenRenderer {
                     float y0 = -sh + unitY * y;
                     float y1 = y0 + unitY;
                     ScreenTestPatternRenderer.renderDiagonalCellPattern(builder, poseStack, shape.getPiece(x, y),
-                            0.505f, x0, x1, y0, y1, sw, sh, faceW, faceH, scanY, entry, groupSize, x, y);
+                            SCREEN_SURFACE_Z, x0, x1, y0, y1, sw, sh, faceW, faceH, scanY, entry, groupSize, x, y);
                 }
             }
             tesselator.end();
@@ -206,8 +207,9 @@ public final class DiagonalScreenRenderer {
         poseStack.translate(mid.x, mid.y, mid.z);
 
         switch (columnScr.side) {
-            case BOTTOM -> poseStack.mulPose(XP.rotation(90.f + 49.8f));
-            case TOP -> poseStack.mulPose(XN.rotation(90.f + 49.8f));
+            // Axis.rotation() is radians — use degrees so floor/ceiling planes stay flat.
+            case BOTTOM -> poseStack.mulPose(XP.rotationDegrees(90.f));
+            case TOP -> poseStack.mulPose(XN.rotationDegrees(90.f));
             case NORTH -> poseStack.mulPose(YN.rotationDegrees(180.f));
             case SOUTH -> { /* default */ }
             case WEST -> poseStack.mulPose(YN.rotationDegrees(90.f));

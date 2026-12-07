@@ -33,6 +33,7 @@ import net.montoyo.wd.utilities.data.BlockSide;
 import net.montoyo.wd.utilities.data.ScreenLinkMode;
 import net.montoyo.wd.utilities.data.ScreenShapeMode;
 import net.montoyo.wd.utilities.link.LinkedScreenHelper;
+import net.montoyo.wd.utilities.link.RoundScreenHelper;
 import net.montoyo.wd.utilities.serialization.Util;
 import net.montoyo.wd.utilities.math.Vector3i;
 
@@ -391,6 +392,37 @@ public class GuiSetURL2 extends WDScreen {
 							screenSide,
 							new ScreenLinkControl(newId, linkMode, newOrigin)
 						));
+					}
+
+					// Round 360: pousse le même linkId+mode sur les autres faces horizontales déjà liées
+					// (ou non liées proches). Le serveur fait ensuite RoundRoomHelper.syncFromOrigin.
+					if (shouldLink && newOrigin && linkMode.isRound() && WebDisplays.PROXY instanceof ClientProxy proxy) {
+						for (ScreenBlockEntity te : proxy.getScreens()) {
+							if (te.getLevel() == null || te.getLevel() != tileEntity.getLevel())
+								continue;
+							BlockPos op = tileEntity.getBlockPos();
+							BlockPos tp = te.getBlockPos();
+							if (Math.abs(op.getX() - tp.getX()) > 64
+									|| Math.abs(op.getY() - tp.getY()) > 64
+									|| Math.abs(op.getZ() - tp.getZ()) > 64)
+								continue;
+							for (int i = 0; i < te.screenCount(); i++) {
+								ScreenData scr = te.getScreen(i);
+								if (scr == null || !RoundScreenHelper.isHorizontalFace(scr.side))
+									continue;
+								if (te == tileEntity && scr.side == screenSide)
+									continue;
+								boolean sameId = newId.equals(scr.linkId);
+								boolean unlinked = scr.linkId == null || scr.linkId.isEmpty();
+								if (!sameId && !unlinked)
+									continue;
+								WDNetworkRegistry.INSTANCE.sendToServer(new C2SMessageScreenCtrl(
+										te,
+										scr.side,
+										new ScreenLinkControl(newId, linkMode, false)
+								));
+							}
+						}
 					}
 					}
 				}

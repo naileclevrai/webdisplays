@@ -108,6 +108,8 @@
   "webdisplays.gui.seturl.link.unlink": "Desligar",
   "webdisplays.gui.seturl.linkmode.joined": "Unir",
   "webdisplays.gui.seturl.linkmode.spaced": "Espaçado",
+  "webdisplays.gui.seturl.linkmode.round": "Redondo 360",
+  "webdisplays.gui.seturl.linkmode.round_tile": "Redondo x4",
   "webdisplays.gui.seturl.refresh": "Atualizar",
   "webdisplays.gui.seturl.testpattern.start": "Padrão de Teste",
   "webdisplays.gui.seturl.testpattern.stop": "Parar Padrão",

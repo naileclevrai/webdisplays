@@ -111,6 +111,11 @@ public class CommonConfig {
 	
 	@SuppressWarnings("unused")
 	public static void postLoad() {
+		/*
+		 * Irregular panels rely on connected-shape discovery.  Keeping this
+		 * enabled prevents rectangular multiblock measurement from excluding
+		 * the arms of a custom screen.
+		 */
 		Screen.keepShapeOnChange = true;
 		WebDisplays.INSTANCE.miniservPort = MiniServ.miniservPort;
 		WebDisplays.INSTANCE.miniservQuota = MiniServ.miniservQuota * 1024L;

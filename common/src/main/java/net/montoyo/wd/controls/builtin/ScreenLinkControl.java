@@ -32,7 +32,9 @@ public class ScreenLinkControl extends ScreenControl {
     public ScreenLinkControl(FriendlyByteBuf buf) {
         super(id);
         linkId = buf.readUtf();
-        mode = ScreenLinkMode.values()[buf.readByte() & 1];
+        int modeOrd = buf.readByte() & 0xFF;
+        ScreenLinkMode[] modes = ScreenLinkMode.values();
+        mode = (modeOrd >= 0 && modeOrd < modes.length) ? modes[modeOrd] : ScreenLinkMode.JOINED;
         origin = buf.readBoolean();
     }
 

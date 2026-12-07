@@ -13,6 +13,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.montoyo.wd.WebDisplays;
 import net.montoyo.wd.client.ClientProxy;
+import net.montoyo.wd.client.ScreenLodHelper;
 import net.montoyo.wd.client.link.LinkedScreenGroup;
 import net.montoyo.wd.config.ClientConfig;
 import net.montoyo.wd.config.CommonConfig;
@@ -128,9 +129,11 @@ public class ScreenData {
         else
             ret.linkId = "";
 
-        if (tag.contains("LinkMode"))
-            ret.linkMode = ScreenLinkMode.values()[tag.getByte("LinkMode")];
-        else
+        if (tag.contains("LinkMode")) {
+            byte modeOrd = tag.getByte("LinkMode");
+            ScreenLinkMode[] modes = ScreenLinkMode.values();
+            ret.linkMode = (modeOrd >= 0 && modeOrd < modes.length) ? modes[modeOrd] : ScreenLinkMode.JOINED;
+        } else
             ret.linkMode = ScreenLinkMode.JOINED;
 
         if (tag.contains("LinkOrigin"))
@@ -227,27 +230,29 @@ public class ScreenData {
     }
 
 
+    /**
+     * Stored resolution is never mutated here; clamping happens in {@link #getEffectiveResolution}.
+     */
     public void clampResolution() {
-        if (resolution.x > CommonConfig.Screen.maxResolutionX) {
-            float newY = ((float) resolution.y) * ((float) CommonConfig.Screen.maxResolutionX) / ((float) resolution.x);
-            resolution.x = CommonConfig.Screen.maxResolutionX;
-            resolution.y = (int) newY;
-        }
-
-        if (resolution.y > CommonConfig.Screen.maxResolutionY) {
-            float newX = ((float) resolution.x) * ((float) CommonConfig.Screen.maxResolutionY) / ((float) resolution.y);
-            resolution.x = (int) newX;
-            resolution.y = CommonConfig.Screen.maxResolutionY;
-        }
     }
 
     public Vector2i getEffectiveResolution(Vector2i dst) {
+        return getEffectiveResolution(dst, ClientConfig.screenQualityScale);
+    }
+
+    public Vector2i getEffectiveResolution(Vector2i dst, net.montoyo.wd.entity.ScreenBlockEntity be) {
+        double scale = be != null
+                ? ScreenLodHelper.combinedQualityScale(be)
+                : ClientConfig.screenQualityScale;
+        return getEffectiveResolution(dst, scale);
+    }
+
+    private Vector2i getEffectiveResolution(Vector2i dst, double qualityScale) {
         if (dst == null)
             dst = new Vector2i();
 
-        double scale = ClientConfig.screenQualityScale;
-        int scaledX = (int) Math.round(resolution.x * scale);
-        int scaledY = (int) Math.round(resolution.y * scale);
+        int scaledX = (int) Math.round(resolution.x * qualityScale);
+        int scaledY = (int) Math.round(resolution.y * qualityScale);
         if (scaledX < 1)
             scaledX = 1;
         if (scaledY < 1)
@@ -332,7 +337,7 @@ public class ScreenData {
             }
         }
 
-        Vector2i effective = getEffectiveResolution(new Vector2i());
+        Vector2i effective = getEffectiveResolution(new Vector2i(), be);
         if (rotation.isVertical)
             mcefBrowser.resize(effective.y, effective.x);
         else
@@ -393,7 +398,7 @@ public class ScreenData {
 
         // set screen
         if (browser instanceof MCEFBrowser mcefBrowser) {
-            Vector2i effective = getEffectiveResolution(new Vector2i());
+            Vector2i effective = getEffectiveResolution(new Vector2i(), be);
             if (rotation.isVertical)
                 mcefBrowser.resize(effective.y, effective.x);
             else

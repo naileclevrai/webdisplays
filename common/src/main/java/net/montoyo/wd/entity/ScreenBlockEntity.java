@@ -35,7 +35,6 @@ import net.montoyo.wd.core.DefaultUpgrade;
 import net.montoyo.wd.core.IUpgrade;
 import net.montoyo.wd.core.ScreenRights;
 import net.montoyo.wd.data.ScreenConfigData;
-import net.montoyo.wd.miniserv.SyncPlugin;
 import net.montoyo.wd.net.WDNetworkRegistry;
 import net.montoyo.wd.net.client_bound.S2CMessageAddScreen;
 import net.montoyo.wd.net.client_bound.S2CMessageScreenUpdate;
@@ -283,16 +282,12 @@ public class ScreenBlockEntity extends BlockEntity {
 
     public static String url(String url) throws IOException {
         Log.info("URL received: " + url);
-        if (!(WebDisplays.PROXY instanceof ClientProxy)) {
-            List<ServerPlayer> serverPlayers = WebDisplays.PROXY.getServer().getPlayerList().getPlayers();
-            SyncPlugin.syncPlayers(serverPlayers);
-            for (ServerPlayer serverPlayer : serverPlayers) {
-                SyncPlugin.setPlayerString(serverPlayer, url);
-            }
-            return url;
-        } else {
-            return url; // TODO: ?
-        }
+        /*
+         * URL state is synchronized through the screen update packets below.
+         * The former SyncPlugin pass rebuilt a player-to-player graph for every
+         * URL change, despite not sending any packet, and retained player refs.
+         */
+        return url;
     }
 
     public void setScreenURL(BlockSide side, String url) throws IOException {
@@ -492,6 +487,13 @@ public class ScreenBlockEntity extends BlockEntity {
                         if (group.isDiagonalLayout()) {
                             net.montoyo.wd.utilities.link.DiagonalCornerHelper.mapDiagonalHitToGroup(entry.chainIndex, scr.size.x, scr.size.y,
                                     nx, ny, groupSize.x, groupSize.y, groupRes, groupPos);
+                        } else if (group.isCylinderLayout()) {
+                            net.montoyo.wd.utilities.link.CylinderScreenHelper.mapCylinderBarHit(
+                                    entry, nx, ny, groupSize, groupRes, groupPos, group.isTileUv());
+                        } else if (group.isRoundLayout() && group.isTileUv()) {
+                            net.montoyo.wd.utilities.link.RoundScreenHelper.mapRoundTileHitToGroup(nx, ny, groupRes, groupPos);
+                        } else if (group.isRoundLayout()) {
+                            net.montoyo.wd.utilities.link.RoundScreenHelper.mapRoundHitToGroup(entry, nx, ny, scr.size.x, groupSize, groupRes, groupPos);
                         } else {
                             double gx = entry.offset.x + nx * scr.size.x;
                             double gy = entry.offset.y + ny * scr.size.y;
@@ -1220,28 +1222,31 @@ public class ScreenBlockEntity extends BlockEntity {
         String newId = linkId == null ? "" : linkId.trim();
         ScreenLinkMode newMode = mode == null ? ScreenLinkMode.JOINED : mode;
         boolean linkChanged = !newId.equals(scr.linkId);
+        boolean modeChanged = scr.linkMode != newMode;
 
         scr.linkId = newId;
         scr.linkMode = newMode;
         scr.linkOrigin = origin && !newId.isEmpty();
 
         if (level.isClientSide) {
-            if (linkChanged) {
-                if (scr.browser != null)
-                    scr.releaseBrowser(this);
-                if (net.montoyo.wd.WebDisplays.PROXY instanceof net.montoyo.wd.client.ClientProxy proxy)
-                    proxy.notifyLinkChanged();
-            } else {
-                if (net.montoyo.wd.WebDisplays.PROXY instanceof net.montoyo.wd.client.ClientProxy proxy)
-                    proxy.notifyLinkChanged();
-            }
+            if (!newId.isEmpty() && scr.linkOrigin)
+                net.montoyo.wd.utilities.link.LinkedScreenHelper.propagateLinkModeFromOrigin(level, this, scr);
+            // Mode ROUND↔autre : il faut recréer / partager le browser du groupe.
+            if ((linkChanged || modeChanged) && scr.browser != null)
+                scr.releaseBrowser(this);
+            if (net.montoyo.wd.WebDisplays.PROXY instanceof net.montoyo.wd.client.ClientProxy proxy)
+                proxy.notifyLinkChanged();
         } else {
             WDNetworkRegistry.INSTANCE.send(PacketDistributor.NEAR.with(() -> point(level, getBlockPos())),
                 S2CMessageScreenUpdate.link(this, side, newId, newMode, scr.linkOrigin));
             if (!newId.isEmpty()) {
-                if (scr.linkOrigin)
+                if (scr.linkOrigin) {
+                    net.montoyo.wd.utilities.link.LinkedScreenHelper.propagateLinkModeFromOrigin(level, this, scr);
+                    // 4 barres aux coins → étend les faces et les lie vraiment ensemble
+                    if (newMode.isRound())
+                        net.montoyo.wd.utilities.link.RoundRoomHelper.syncFromOrigin(level, this, scr);
                     net.montoyo.wd.utilities.link.LinkedScreenHelper.propagateUrlFromOrigin(level, this, scr, scr.url);
-                else
+                } else
                     net.montoyo.wd.utilities.link.LinkedScreenHelper.syncSlaveFromOrigin(level, this, scr);
             }
             setChanged();

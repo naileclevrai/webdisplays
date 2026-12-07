@@ -108,6 +108,8 @@
   "webdisplays.gui.seturl.link.unlink": "Trennen",
   "webdisplays.gui.seturl.linkmode.joined": "Verbinden",
   "webdisplays.gui.seturl.linkmode.spaced": "Abstand",
+  "webdisplays.gui.seturl.linkmode.round": "Rund 360",
+  "webdisplays.gui.seturl.linkmode.round_tile": "Rund x4",
   "webdisplays.gui.seturl.refresh": "Aktualisieren",
   "webdisplays.gui.seturl.testpattern.start": "Testbild",
   "webdisplays.gui.seturl.testpattern.stop": "Testbild stoppen",

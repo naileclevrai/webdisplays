@@ -294,6 +294,8 @@ public class ClientProxy extends SharedProxy implements ResourceManagerReloadLis
 	private int lastTracked = 0;
 	private double lastScreenQualityScale = ClientConfig.screenQualityScale;
 	private final LinkedScreenGroupManager linkedScreenGroups = new LinkedScreenGroupManager();
+	private int browserVolumeTickCounter;
+	private int standaloneLodTickCounter;
 	
 	//MinePads Management
 	private final HashMap<UUID, PadData> padMap = new HashMap<>();
@@ -667,7 +669,7 @@ public void forceDisableScreen(BlockPos pos, BlockSide side) {
 					continue;
 
 				if (scr.browser instanceof MCEFBrowser mcefBrowser) {
-					Vector2i effective = scr.getEffectiveResolution(new Vector2i());
+					Vector2i effective = scr.getEffectiveResolution(new Vector2i(), tes);
 					if (scr.rotation.isVertical)
 						mcefBrowser.resize(effective.y, effective.x);
 					else
@@ -684,6 +686,21 @@ public void forceDisableScreen(BlockPos pos, BlockSide side) {
 			ScreenData origin = group.getOrigin().screen;
 			if (origin.browser instanceof MCEFBrowser mcefBrowser)
 				group.resizeBrowser(mcefBrowser);
+		}
+	}
+
+	private void refreshStandaloneLod() {
+		if (mc.player == null)
+			return;
+		for (ScreenBlockEntity tes : screenTracking) {
+			if (tes.getLevel() != mc.player.level())
+				continue;
+			for (int i = 0; i < tes.screenCount(); i++) {
+				ScreenData scr = tes.getScreen(i);
+				if (scr == null || scr.isLinked() || scr.browser == null)
+					continue;
+				scr.refreshBrowser(tes);
+			}
 		}
 	}
 	
@@ -792,8 +809,19 @@ public void forceDisableScreen(BlockPos pos, BlockSide side) {
 
 		linkedScreenGroups.rebuild(this);
 
-		// Update browser volumes for OS playback path
-		net.montoyo.wd.client.audio.BrowserVolumeManager.updateAllBrowserVolumes();
+		/*
+		 * Volume changes are quantized to 0.001 and do not need a 20 Hz scan of
+		 * every tracked screen. Four updates per second keep distance attenuation
+		 * responsive while avoiding repeated CEF/collection work.
+		 */
+		if (++browserVolumeTickCounter >= 5) {
+			browserVolumeTickCounter = 0;
+			net.montoyo.wd.client.audio.BrowserVolumeManager.updateAllBrowserVolumes();
+		}
+		if (++standaloneLodTickCounter >= 10) {
+			standaloneLodTickCounter = 0;
+			refreshStandaloneLod();
+		}
 		ambilightController.tick(screenTracking, this);
 
 		//Help

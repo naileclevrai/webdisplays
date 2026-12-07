@@ -108,6 +108,8 @@
     "webdisplays.gui.seturl.link.unlink": "Unlink",
     "webdisplays.gui.seturl.linkmode.joined": "Coller",
     "webdisplays.gui.seturl.linkmode.spaced": "Vide",
+    "webdisplays.gui.seturl.linkmode.round": "Rond 360",
+    "webdisplays.gui.seturl.linkmode.round_tile": "Rond x4",
     "webdisplays.gui.seturl.refresh": "Rafraichir",
     "webdisplays.gui.seturl.testpattern.start": "Test Pattern",
     "webdisplays.gui.seturl.testpattern.stop": "Arreter Pattern",

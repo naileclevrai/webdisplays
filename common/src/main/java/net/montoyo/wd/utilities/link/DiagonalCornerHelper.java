@@ -206,8 +206,8 @@ public final class DiagonalCornerHelper {
         float gx1 = gx0 + 1f;
         float invW = 1.0f / Math.max(1, canvasW);
         float invH = 1.0f / Math.max(1, canvasH);
-        uv[0] = gx0 * invW;
-        uv[1] = gx1 * invW;
+        uv[0] = net.montoyo.wd.utilities.BrowserTextureUv.mapU(gx0 * invW);
+        uv[1] = net.montoyo.wd.utilities.BrowserTextureUv.mapU(gx1 * invW);
         uv[2] = 1.0f - (cellY + 1) * invH;
         uv[3] = 1.0f - cellY * invH;
     }

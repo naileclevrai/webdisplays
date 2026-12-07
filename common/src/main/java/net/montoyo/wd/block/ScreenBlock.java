@@ -203,6 +203,7 @@ public class ScreenBlock extends BaseEntityBlock {
         }
 
         if (te == null || te.getScreen(side) == null) {
+            // Round 360 : jamais auto ici — uniquement via GUI (mode Rond 360 + Origin)
             if (net.montoyo.wd.utilities.link.DiagonalStaircaseHelper.tryActivate(world, position, side, player))
                 return InteractionResult.SUCCESS;
         }
@@ -260,11 +261,15 @@ public class ScreenBlock extends BaseEntityBlock {
 
         Vector3f rel = new Vector3f(hitX, hitY, hitZ);
 
-        // this dot is acting as a "get distance from plane" where the plane is the edge of the screen
-        float cx = rel.dot(side.right.toFloat()) - 2.f / 16.f;
-        float cy = rel.dot(side.up.toFloat()) - 2.f / 16.f;
-        float sw = ((float) scr.size.x) - 4.f / 16.f;
-        float sh = ((float) scr.size.y) - 4.f / 16.f;
+        // Barres liées 1×N : pas de marge 2/16 (sinon zone cliquable trop petite / absente)
+        boolean thinLinked = scr.isLinked() && scr.size.x <= 1;
+        float margin = thinLinked ? 0.f : 2.f / 16.f;
+        float cx = rel.dot(side.right.toFloat()) - margin;
+        float cy = rel.dot(side.up.toFloat()) - margin;
+        float sw = ((float) scr.size.x) - (thinLinked ? 0.f : 4.f / 16.f);
+        float sh = ((float) scr.size.y) - (thinLinked ? 0.f : 4.f / 16.f);
+        if (sw < 0.01f) sw = Math.max(0.01f, (float) scr.size.x);
+        if (sh < 0.01f) sh = Math.max(0.01f, (float) scr.size.y);
 
         cx /= sw;
         cy /= sh;
@@ -278,6 +283,9 @@ public class ScreenBlock extends BaseEntityBlock {
 
             if (side != BlockSide.BOTTOM)
                 cy = 1.f - cy;
+
+            // Aligne les clics sur BrowserTextureUv (axe right = gauche visuelle).
+            cx = 1.f - cx;
 
             switch (scr.rotation) {
                 case ROT_90:
@@ -348,6 +356,10 @@ public class ScreenBlock extends BaseEntityBlock {
             state, @org.jetbrains.annotations.Nullable LivingEntity whoDidThisShit, @NotNull ItemStack stack) {
         if (world.isClientSide)
             return;
+
+        // Pas d'auto-round à la pose : ça cassait les constructions en cours.
+        // Le cylindre se crée seulement quand l'Origin valide le mode Rond 360 dans la GUI.
+
         if (CommonConfig.Screen.keepShapeOnChange) {
             for (BlockSide bs : BlockSide.values()) {
                 Vector3i tePos = ScreenShape.findConnectedScreenEntity(world, pos, bs, CommonConfig.Screen.maxScreenSizeX, CommonConfig.Screen.maxScreenSizeY);

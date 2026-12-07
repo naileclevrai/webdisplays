@@ -49,17 +49,21 @@ public final class BrowserFillManager {
                   }
                 });
               }
-              function apply(){
+              function installStyle(){
                 var st=document.getElementById('wd-fill-style');
                 if(!st){st=document.createElement('style');st.id='wd-fill-style';(document.head||document.documentElement).appendChild(st);}
                 st.textContent=css;
-                stretchVideos();
               }
-              apply();
+              installStyle();
+              stretchVideos();
               try{
-                new MutationObserver(apply).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class']});
+                var pending=false;
+                new MutationObserver(function(){
+                  if(pending) return;
+                  pending=true;
+                  setTimeout(function(){pending=false;stretchVideos();},250);
+                }).observe(document.documentElement,{childList:true,subtree:true});
               }catch(e){}
-              setInterval(apply,1000);
             })();""";
 
     private BrowserFillManager() {

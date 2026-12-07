@@ -124,9 +124,6 @@ public class ClientConfig {
 		public static double minDistance = 10.0;
 	}
 
-	@Comment({
-			"Screen render offset to reduce distant z-fighting/artefacts"
-	})
 	@CFGSegment("screen_offset")
 	public static class ScreenOffset {
 		@Name("distance")
@@ -142,6 +139,41 @@ public class ClientConfig {
 		@DoubleRange(minV = 0, maxV = 64)
 		@Default(valueD = 2)
 		public static double pixels = 2.0;
+	}
+
+	@Comment({
+			"Distance-based browser resolution scaling (render only, stored resolution unchanged)"
+	})
+	@CFGSegment("screen_lod")
+	public static class ScreenLod {
+		@Name("enabled")
+		@Comment("Reduce browser resolution when far from the camera")
+		@Default(valueBoolean = true)
+		public static boolean enabled = true;
+
+		@Name("medium_distance")
+		@Comment("Blocks beyond which quality drops to medium_scale")
+		@DoubleRange(minV = 0, maxV = Double.MAX_VALUE)
+		@Default(valueD = 48)
+		public static double mediumDistance = 48.0;
+
+		@Name("far_distance")
+		@Comment("Blocks beyond which quality drops to far_scale")
+		@DoubleRange(minV = 0, maxV = Double.MAX_VALUE)
+		@Default(valueD = 96)
+		public static double farDistance = 96.0;
+
+		@Name("medium_scale")
+		@Comment("Quality multiplier between medium and far distance (0-1)")
+		@DoubleRange(minV = 0.05, maxV = 1)
+		@Default(valueD = 0.5)
+		public static double mediumScale = 0.5;
+
+		@Name("far_scale")
+		@Comment("Quality multiplier beyond far_distance (0-1)")
+		@DoubleRange(minV = 0.05, maxV = 1)
+		@Default(valueD = 0.25)
+		public static double farScale = 0.25;
 	}
 
 	@Comment({
@@ -203,6 +235,18 @@ public class ClientConfig {
 			ScreenOffset.distance = 0;
 		if (ScreenOffset.pixels < 0)
 			ScreenOffset.pixels = 0;
+		if (ScreenLod.mediumDistance < 0)
+			ScreenLod.mediumDistance = 0;
+		if (ScreenLod.farDistance < ScreenLod.mediumDistance + 1)
+			ScreenLod.farDistance = ScreenLod.mediumDistance + 1;
+		if (ScreenLod.mediumScale < 0.05)
+			ScreenLod.mediumScale = 0.05;
+		if (ScreenLod.mediumScale > 1)
+			ScreenLod.mediumScale = 1;
+		if (ScreenLod.farScale < 0.05)
+			ScreenLod.farScale = 0.05;
+		if (ScreenLod.farScale > ScreenLod.mediumScale)
+			ScreenLod.farScale = ScreenLod.mediumScale;
 		if (Ambilight.intervalMs < 1)
 			Ambilight.intervalMs = 1;
 		if (Ambilight.smoothMs < 0)

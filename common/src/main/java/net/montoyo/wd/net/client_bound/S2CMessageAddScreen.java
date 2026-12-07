@@ -72,8 +72,10 @@ public class S2CMessageAddScreen extends Packet {
 			int shapeMode = buf.readByte() & 7;
 			ScreenShapeMode[] shapeModes = ScreenShapeMode.values();
 			screens[i].shapeMode = (shapeMode >= 0 && shapeMode < shapeModes.length) ? shapeModes[shapeMode] : ScreenShapeMode.NONE;
-			screens[i].linkId = buf.readUtf();
-			screens[i].linkMode = ScreenLinkMode.values()[buf.readByte() & 1];
+            screens[i].linkId = buf.readUtf();
+            int linkMode = buf.readByte() & 0xFF;
+            ScreenLinkMode[] linkModes = ScreenLinkMode.values();
+            screens[i].linkMode = (linkMode >= 0 && linkMode < linkModes.length) ? linkModes[linkMode] : ScreenLinkMode.JOINED;
 			screens[i].linkOrigin = buf.readBoolean();
 			screens[i].owner = new NameUUIDPair(buf);
 			screens[i].upgrades = new ArrayList<>();

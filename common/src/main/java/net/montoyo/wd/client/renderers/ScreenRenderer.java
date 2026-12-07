@@ -22,6 +22,7 @@ import net.montoyo.wd.config.CommonConfig;
 import net.montoyo.wd.config.ClientConfig;
 import net.montoyo.wd.entity.ScreenBlockEntity;
 import net.montoyo.wd.entity.ScreenData;
+import net.montoyo.wd.utilities.BrowserTextureUv;
 import net.montoyo.wd.utilities.ScreenShape;
 import net.montoyo.wd.utilities.link.DiagonalCornerHelper;
 import net.montoyo.wd.utilities.link.LinkedScreenHelper;
@@ -51,13 +52,7 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 	private final Vector3f mid = new Vector3f();
 	private final Vector3i tmpi = new Vector3i();
 	private final Vector3f tmpf = new Vector3f();
-	private static float clampUv(float uv) {
-		if (uv < 0.0f)
-			return 0.0f;
-		if (uv > 1.0f)
-			return 1.0f;
-		return uv;
-	}
+	private static final float SCREEN_SURFACE_Z = 0.505f;
 
 	private static void addVertex(BufferBuilder builder, PoseStack poseStack, float x, float y, float z, float u, float v) {
 		builder.vertex(poseStack.last().pose(), x, y, z).uv(u, v).color(1.f, 1.f, 1.f, 1.f).endVertex();
@@ -106,6 +101,16 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 			case TRIANGLE_NW -> addTriangle(builder, poseStack, z, x0, y1, u0, v0, x0, y0, u0, v1, x1, y1, u1, v0);
 			case TRIANGLE_NE -> addTriangle(builder, poseStack, z, x1, y1, u1, v0, x0, y1, u0, v0, x1, y0, u1, v1);
 		}
+	}
+
+	private static boolean isFullRectangle(ScreenShape.Data shape, int width, int height) {
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++) {
+				if (!shape.hasBlock(x, y))
+					return false;
+			}
+		}
+		return true;
 	}
 
 	private static final int CURVE_STEPS = 6;
@@ -231,12 +236,26 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 				DiagonalScreenRenderer.renderGroup(te, scr, earlyGroup, poseStack, bufferSource, packedLight, showTestPattern);
 				continue;
 			}
+			if (earlyGroup != null && earlyGroup.isCylinderLayout()) {
+				if (!scr.linkOrigin)
+					continue;
+				CylinderScreenRenderer.renderGroup(te, scr, earlyGroup, poseStack, bufferSource, packedLight, showTestPattern);
+				continue;
+			}
 
 			// TODO: manually backface cull the screens
 			Vector3i shapeOrigin = new Vector3i(te.getBlockPos());
 			if (CommonConfig.Screen.keepShapeOnChange) {
 				shapeOrigin = ScreenShape.findConnectedOrigin(te.getLevel(), te.getBlockPos(), scr.side, CommonConfig.Screen.maxScreenSizeX, CommonConfig.Screen.maxScreenSizeY);
 			}
+			ScreenShape.Data shape = ScreenShape.compute(te.getLevel(), shapeOrigin.toBlock(), scr.side, scr.size, scr.shapeMode, te.getBlockPos());
+			/*
+			 * Screen rotation was originally designed for rectangular panels.  Rotating
+			 * an irregular mesh also moves its cells into other world positions (a
+			 * cross turns its top/bottom arms into left/right arms).  Preserve the
+			 * physical layout for every non-rectangular shape.
+			 */
+			boolean rotateGeometry = isFullRectangle(shape, scr.size.x, scr.size.y);
 
 			tmpi.set(scr.side.right);
 			tmpi.mul(scr.size.x);
@@ -272,11 +291,13 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 			
 			switch (scr.side) {
 				case BOTTOM:
-					poseStack.mulPose(XP.rotation(90.f + 49.8f));
+					// Must use degrees: Axis.rotation() is radians. The old
+					// rotation(90+49.8) ≈ 89.4° tilted floor screens into the block.
+					poseStack.mulPose(XP.rotationDegrees(90.f));
 					break;
 				
 				case TOP:
-					poseStack.mulPose(XN.rotation(90.f + 49.8f));
+					poseStack.mulPose(XN.rotationDegrees(90.f));
 					break;
 				
 				case NORTH:
@@ -307,19 +328,18 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 				poseStack.scale(ft, ft, 1.0f);
 			}
 			
-			if (!scr.rotation.isNull)
+			if (rotateGeometry && !scr.rotation.isNull)
 				poseStack.mulPose(ZP.rotationDegrees(scr.rotation.angle));
 			
 			float sw = ((float) scr.size.x) * 0.5f - 2.f / 16.f;
 			float sh = ((float) scr.size.y) * 0.5f - 2.f / 16.f;
 			
-			if (scr.rotation.isVertical) {
+			if (rotateGeometry && scr.rotation.isVertical) {
 				float tmp = sw;
 				sw = sh;
 				sh = tmp;
 			}
 			
-			ScreenShape.Data shape = ScreenShape.compute(te.getLevel(), shapeOrigin.toBlock(), scr.side, scr.size, scr.shapeMode, te.getBlockPos());
 			float unitX = (sw * 2.0f) / scr.size.x;
 			float unitY = (sh * 2.0f) / scr.size.y;
 			LinkedScreenGroup group = null;
@@ -355,7 +375,7 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 			if (group != null && groupEntry != null) {
 				sw = ((float) scr.size.x) * 0.5f;
 				sh = ((float) scr.size.y) * 0.5f;
-				if (scr.rotation.isVertical) {
+				if (rotateGeometry && scr.rotation.isVertical) {
 					float tmp = sw;
 					sw = sh;
 					sh = tmp;
@@ -366,7 +386,16 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 
 			float invWidth = 1.0f / Math.max(1, groupSize.x);
 			float invHeight = 1.0f / Math.max(1, groupSize.y);
-			float[] diagUv = new float[4];
+			// Smooth-shape fills span the full block face (bezel included); must match frame geometry.
+			float swFull = ((float) scr.size.x) * 0.5f;
+			float shFull = ((float) scr.size.y) * 0.5f;
+			if (rotateGeometry && scr.rotation.isVertical) {
+				float tmp = swFull;
+				swFull = shFull;
+				shFull = tmp;
+			}
+			float unitXFull = (swFull * 2.0f) / scr.size.x;
+			float unitYFull = (shFull * 2.0f) / scr.size.y;
 
 			Tesselator tesselator = Tesselator.getInstance();
 			BufferBuilder builder = tesselator.getBuilder();
@@ -377,10 +406,6 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 				TextureAtlasSprite frame = Minecraft.getInstance()
 					.getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
 					.apply(ScreenModelLoader.MATERIALS_SIDES[15].texture());
-				float swFull = ((float) scr.size.x) * 0.5f;
-				float shFull = ((float) scr.size.y) * 0.5f;
-				float unitXFull = (swFull * 2.0f) / scr.size.x;
-				float unitYFull = (shFull * 2.0f) / scr.size.y;
 				float u0 = frame.getU(0.0f);
 				float u1 = frame.getU(16.0f);
 
@@ -600,7 +625,7 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 				Vector2i patternOffset = groupEntry != null ? groupEntry.offset : new Vector2i();
 				ScreenTestPatternRenderer.render(poseStack, tesselator, builder, shape, scr, sw, sh, unitX, unitY,
 						patternOffset, bufferSource, Minecraft.getInstance().font, packedLight,
-						renderShapeMode, curvedEdgeMask, diagonalLayout, groupEntry,
+						renderShapeMode, curvedEdgeMask, diagonalLayout, rotateGeometry, groupEntry,
 						new Vector2i(groupSize.x, groupSize.y));
 			} else {
 			RenderSystem._setShaderTexture(0, ((MCEFBrowser) scr.browser).getRenderer().getTextureID());
@@ -615,23 +640,10 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 					float x1 = x0 + unitX;
 					float y0 = -sh + unitY * y;
 					float y1 = y0 + unitY;
-					float u0;
-					float u1;
-					float v0;
-					float v1;
-					if (diagonalLayout && groupEntry != null) {
-						DiagonalCornerHelper.mapDiagonalCellUv(groupEntry.chainIndex, scr.size.x, scr.size.y, x, y,
-								groupSize.x, groupSize.y, diagUv);
-						u0 = diagUv[0];
-						u1 = diagUv[1];
-						v0 = diagUv[2];
-						v1 = diagUv[3];
-					} else {
-						u0 = (groupOffset.x + x) * invWidth;
-						u1 = (groupOffset.x + x + 1) * invWidth;
-						v0 = 1.0f - (groupOffset.y + y + 1) * invHeight;
-						v1 = 1.0f - (groupOffset.y + y) * invHeight;
-					}
+					float u0 = BrowserTextureUv.mapU((groupOffset.x + x) * invWidth);
+					float u1 = BrowserTextureUv.mapU((groupOffset.x + x + 1) * invWidth);
+					float v0 = 1.0f - (groupOffset.y + y + 1) * invHeight;
+					float v1 = 1.0f - (groupOffset.y + y) * invHeight;
 
 					if (curvedEdgeMask != 0)
 						renderScreenCellCurved(builder, poseStack, shape.getPiece(x, y), 0.505f, x0, x1, y0, y1, u0, u1, v0, v1, curvedEdgeMask, x, y, scr.size.x, scr.size.y);
@@ -651,36 +663,36 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 							if (tri == ScreenShape.SMOOTH_NONE)
 								continue;
 
-							float lx0 = -sw + unitX * x;
-							float lx1 = lx0 + unitX;
-							float ly0 = -sh + unitY * y;
-							float ly1 = ly0 + unitY;
+							float lx0 = -swFull + unitXFull * x;
+							float lx1 = lx0 + unitXFull;
+							float ly0 = -shFull + unitYFull * y;
+							float ly1 = ly0 + unitYFull;
 
-							float u00 = (groupOffset.x + x) * invWidth;
-							float u10 = (groupOffset.x + x + 1) * invWidth;
+							float u00 = BrowserTextureUv.mapU((groupOffset.x + x) * invWidth);
+							float u10 = BrowserTextureUv.mapU((groupOffset.x + x + 1) * invWidth);
 							float v00 = 1.0f - (groupOffset.y + y) * invHeight;
 							float v01 = 1.0f - (groupOffset.y + y + 1) * invHeight;
 
 							switch (tri) {
 								case ScreenShape.SMOOTH_BOTTOM_LEFT -> {
-									addVertex(builder, poseStack, lx0, ly0, 0.505f, u00, v00);
-									addVertex(builder, poseStack, lx1, ly0, 0.505f, u10, v00);
-									addVertex(builder, poseStack, lx0, ly1, 0.505f, u00, v01);
+									addVertex(builder, poseStack, lx0, ly0, SCREEN_SURFACE_Z, u00, v00);
+									addVertex(builder, poseStack, lx1, ly0, SCREEN_SURFACE_Z, u10, v00);
+									addVertex(builder, poseStack, lx0, ly1, SCREEN_SURFACE_Z, u00, v01);
 								}
 								case ScreenShape.SMOOTH_TOP_LEFT -> {
-									addVertex(builder, poseStack, lx0, ly1, 0.505f, u00, v01);
-									addVertex(builder, poseStack, lx0, ly0, 0.505f, u00, v00);
-									addVertex(builder, poseStack, lx1, ly1, 0.505f, u10, v01);
+									addVertex(builder, poseStack, lx0, ly1, SCREEN_SURFACE_Z, u00, v01);
+									addVertex(builder, poseStack, lx0, ly0, SCREEN_SURFACE_Z, u00, v00);
+									addVertex(builder, poseStack, lx1, ly1, SCREEN_SURFACE_Z, u10, v01);
 								}
 								case ScreenShape.SMOOTH_BOTTOM_RIGHT -> {
-									addVertex(builder, poseStack, lx1, ly0, 0.505f, u10, v00);
-									addVertex(builder, poseStack, lx1, ly1, 0.505f, u10, v01);
-									addVertex(builder, poseStack, lx0, ly0, 0.505f, u00, v00);
+									addVertex(builder, poseStack, lx1, ly0, SCREEN_SURFACE_Z, u10, v00);
+									addVertex(builder, poseStack, lx1, ly1, SCREEN_SURFACE_Z, u10, v01);
+									addVertex(builder, poseStack, lx0, ly0, SCREEN_SURFACE_Z, u00, v00);
 								}
 								case ScreenShape.SMOOTH_TOP_RIGHT -> {
-									addVertex(builder, poseStack, lx1, ly1, 0.505f, u10, v01);
-									addVertex(builder, poseStack, lx0, ly1, 0.505f, u00, v01);
-									addVertex(builder, poseStack, lx1, ly0, 0.505f, u10, v00);
+									addVertex(builder, poseStack, lx1, ly1, SCREEN_SURFACE_Z, u10, v01);
+									addVertex(builder, poseStack, lx0, ly1, SCREEN_SURFACE_Z, u00, v00);
+									addVertex(builder, poseStack, lx1, ly0, SCREEN_SURFACE_Z, u10, v00);
 								}
 							}
 						}
@@ -705,22 +717,22 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 						float x0 = x;
 						float x1 = x + 1;
 
-						float lx0 = -sw + unitX * x0;
-						float lx1 = -sw + unitX * x1;
-						float ly0 = -sh + unitY * y0;
-						float lyLeft = -sh + unitY * yLeft;
-						float lyRight = -sh + unitY * yRight;
+						float lx0 = -swFull + unitXFull * x0;
+						float lx1 = -swFull + unitXFull * x1;
+						float ly0 = -shFull + unitYFull * y0;
+						float lyLeft = -shFull + unitYFull * yLeft;
+						float lyRight = -shFull + unitYFull * yRight;
 
-						float u0 = (groupOffset.x + x0) * invWidth;
-						float u1 = (groupOffset.x + x1) * invWidth;
+						float u0 = BrowserTextureUv.mapU((groupOffset.x + x0) * invWidth);
+						float u1 = BrowserTextureUv.mapU((groupOffset.x + x1) * invWidth);
 						float v0 = 1.0f - (groupOffset.y + y0) * invHeight;
 						float vLeft = 1.0f - (groupOffset.y + yLeft) * invHeight;
 						float vRight = 1.0f - (groupOffset.y + yRight) * invHeight;
 
-						builder.vertex(poseStack.last().pose(), lx0, ly0, 0.505f).uv(u0, v0).color(1.f, 1.f, 1.f, 1.f).endVertex();
-						builder.vertex(poseStack.last().pose(), lx1, ly0, 0.505f).uv(u1, v0).color(1.f, 1.f, 1.f, 1.f).endVertex();
-						builder.vertex(poseStack.last().pose(), lx1, lyRight, 0.505f).uv(u1, vRight).color(1.f, 1.f, 1.f, 1.f).endVertex();
-						builder.vertex(poseStack.last().pose(), lx0, lyLeft, 0.505f).uv(u0, vLeft).color(1.f, 1.f, 1.f, 1.f).endVertex();
+						builder.vertex(poseStack.last().pose(), lx0, ly0, SCREEN_SURFACE_Z).uv(u0, v0).color(1.f, 1.f, 1.f, 1.f).endVertex();
+						builder.vertex(poseStack.last().pose(), lx1, ly0, SCREEN_SURFACE_Z).uv(u1, v0).color(1.f, 1.f, 1.f, 1.f).endVertex();
+						builder.vertex(poseStack.last().pose(), lx1, lyRight, SCREEN_SURFACE_Z).uv(u1, vRight).color(1.f, 1.f, 1.f, 1.f).endVertex();
+						builder.vertex(poseStack.last().pose(), lx0, lyLeft, SCREEN_SURFACE_Z).uv(u0, vLeft).color(1.f, 1.f, 1.f, 1.f).endVertex();
 					}
 
 					if (shape.bottomLeft != null && shape.bottomRight != null && shape.columnBottoms != null) {
@@ -741,22 +753,22 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 							float x0 = x;
 							float x1 = x + 1;
 
-							float lx0 = -sw + unitX * x0;
-							float lx1 = -sw + unitX * x1;
-							float lyTop = -sh + unitY * yTop;
-							float lyLeft = -sh + unitY * yLeft;
-							float lyRight = -sh + unitY * yRight;
+							float lx0 = -swFull + unitXFull * x0;
+							float lx1 = -swFull + unitXFull * x1;
+							float lyTop = -shFull + unitYFull * yTop;
+							float lyLeft = -shFull + unitYFull * yLeft;
+							float lyRight = -shFull + unitYFull * yRight;
 
-							float u0 = (groupOffset.x + x0) * invWidth;
-							float u1 = (groupOffset.x + x1) * invWidth;
+							float u0 = BrowserTextureUv.mapU((groupOffset.x + x0) * invWidth);
+							float u1 = BrowserTextureUv.mapU((groupOffset.x + x1) * invWidth);
 							float vTop = 1.0f - (groupOffset.y + yTop) * invHeight;
 							float vLeft = 1.0f - (groupOffset.y + yLeft) * invHeight;
 							float vRight = 1.0f - (groupOffset.y + yRight) * invHeight;
 
-							builder.vertex(poseStack.last().pose(), lx0, lyLeft, 0.505f).uv(u0, vLeft).color(1.f, 1.f, 1.f, 1.f).endVertex();
-							builder.vertex(poseStack.last().pose(), lx1, lyRight, 0.505f).uv(u1, vRight).color(1.f, 1.f, 1.f, 1.f).endVertex();
-							builder.vertex(poseStack.last().pose(), lx1, lyTop, 0.505f).uv(u1, vTop).color(1.f, 1.f, 1.f, 1.f).endVertex();
-							builder.vertex(poseStack.last().pose(), lx0, lyTop, 0.505f).uv(u0, vTop).color(1.f, 1.f, 1.f, 1.f).endVertex();
+							builder.vertex(poseStack.last().pose(), lx0, lyLeft, SCREEN_SURFACE_Z).uv(u0, vLeft).color(1.f, 1.f, 1.f, 1.f).endVertex();
+							builder.vertex(poseStack.last().pose(), lx1, lyRight, SCREEN_SURFACE_Z).uv(u1, vRight).color(1.f, 1.f, 1.f, 1.f).endVertex();
+							builder.vertex(poseStack.last().pose(), lx1, lyTop, SCREEN_SURFACE_Z).uv(u1, vTop).color(1.f, 1.f, 1.f, 1.f).endVertex();
+							builder.vertex(poseStack.last().pose(), lx0, lyTop, SCREEN_SURFACE_Z).uv(u0, vTop).color(1.f, 1.f, 1.f, 1.f).endVertex();
 						}
 					}
 
@@ -778,22 +790,22 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 							float y0 = y;
 							float y1 = y + 1;
 
-							float lxRight = -sw + unitX * xRight;
-							float lxBottom = -sw + unitX * xBottom;
-							float lxTop = -sw + unitX * xTop;
-							float ly0 = -sh + unitY * y0;
-							float ly1 = -sh + unitY * y1;
+							float lxRight = -swFull + unitXFull * xRight;
+							float lxBottom = -swFull + unitXFull * xBottom;
+							float lxTop = -swFull + unitXFull * xTop;
+							float ly0 = -shFull + unitYFull * y0;
+							float ly1 = -shFull + unitYFull * y1;
 
-							float uRight = (groupOffset.x + xRight) * invWidth;
-							float uBottom = (groupOffset.x + xBottom) * invWidth;
-							float uTop = (groupOffset.x + xTop) * invWidth;
+							float uRight = BrowserTextureUv.mapU((groupOffset.x + xRight) * invWidth);
+							float uBottom = BrowserTextureUv.mapU((groupOffset.x + xBottom) * invWidth);
+							float uTop = BrowserTextureUv.mapU((groupOffset.x + xTop) * invWidth);
 							float v0 = 1.0f - (groupOffset.y + y + 1) * invHeight;
 							float v1 = 1.0f - (groupOffset.y + y) * invHeight;
 
-							builder.vertex(poseStack.last().pose(), lxBottom, ly0, 0.505f).uv(uBottom, v0).color(1.f, 1.f, 1.f, 1.f).endVertex();
-							builder.vertex(poseStack.last().pose(), lxRight, ly0, 0.505f).uv(uRight, v0).color(1.f, 1.f, 1.f, 1.f).endVertex();
-							builder.vertex(poseStack.last().pose(), lxRight, ly1, 0.505f).uv(uRight, v1).color(1.f, 1.f, 1.f, 1.f).endVertex();
-							builder.vertex(poseStack.last().pose(), lxTop, ly1, 0.505f).uv(uTop, v1).color(1.f, 1.f, 1.f, 1.f).endVertex();
+							builder.vertex(poseStack.last().pose(), lxBottom, ly0, SCREEN_SURFACE_Z).uv(uBottom, v0).color(1.f, 1.f, 1.f, 1.f).endVertex();
+							builder.vertex(poseStack.last().pose(), lxRight, ly0, SCREEN_SURFACE_Z).uv(uRight, v0).color(1.f, 1.f, 1.f, 1.f).endVertex();
+							builder.vertex(poseStack.last().pose(), lxRight, ly1, SCREEN_SURFACE_Z).uv(uRight, v1).color(1.f, 1.f, 1.f, 1.f).endVertex();
+							builder.vertex(poseStack.last().pose(), lxTop, ly1, SCREEN_SURFACE_Z).uv(uTop, v1).color(1.f, 1.f, 1.f, 1.f).endVertex();
 						}
 					}
 
@@ -815,22 +827,22 @@ public class ScreenRenderer implements BlockEntityRenderer<ScreenBlockEntity> {
 							float y0 = y;
 							float y1 = y + 1;
 
-							float lxLeft = -sw + unitX * xLeft;
-							float lxBottom = -sw + unitX * xBottom;
-							float lxTop = -sw + unitX * xTop;
-							float ly0 = -sh + unitY * y0;
-							float ly1 = -sh + unitY * y1;
+							float lxLeft = -swFull + unitXFull * xLeft;
+							float lxBottom = -swFull + unitXFull * xBottom;
+							float lxTop = -swFull + unitXFull * xTop;
+							float ly0 = -shFull + unitYFull * y0;
+							float ly1 = -shFull + unitYFull * y1;
 
-							float uLeft = (groupOffset.x + xLeft) * invWidth;
-							float uBottom = (groupOffset.x + xBottom) * invWidth;
-							float uTop = (groupOffset.x + xTop) * invWidth;
+							float uLeft = BrowserTextureUv.mapU((groupOffset.x + xLeft) * invWidth);
+							float uBottom = BrowserTextureUv.mapU((groupOffset.x + xBottom) * invWidth);
+							float uTop = BrowserTextureUv.mapU((groupOffset.x + xTop) * invWidth);
 							float v0 = 1.0f - (groupOffset.y + y + 1) * invHeight;
 							float v1 = 1.0f - (groupOffset.y + y) * invHeight;
 
-							builder.vertex(poseStack.last().pose(), lxLeft, ly0, 0.505f).uv(uLeft, v0).color(1.f, 1.f, 1.f, 1.f).endVertex();
-							builder.vertex(poseStack.last().pose(), lxBottom, ly0, 0.505f).uv(uBottom, v0).color(1.f, 1.f, 1.f, 1.f).endVertex();
-							builder.vertex(poseStack.last().pose(), lxTop, ly1, 0.505f).uv(uTop, v1).color(1.f, 1.f, 1.f, 1.f).endVertex();
-							builder.vertex(poseStack.last().pose(), lxLeft, ly1, 0.505f).uv(uLeft, v1).color(1.f, 1.f, 1.f, 1.f).endVertex();
+							builder.vertex(poseStack.last().pose(), lxLeft, ly0, SCREEN_SURFACE_Z).uv(uLeft, v0).color(1.f, 1.f, 1.f, 1.f).endVertex();
+							builder.vertex(poseStack.last().pose(), lxBottom, ly0, SCREEN_SURFACE_Z).uv(uBottom, v0).color(1.f, 1.f, 1.f, 1.f).endVertex();
+							builder.vertex(poseStack.last().pose(), lxTop, ly1, SCREEN_SURFACE_Z).uv(uTop, v1).color(1.f, 1.f, 1.f, 1.f).endVertex();
+							builder.vertex(poseStack.last().pose(), lxLeft, ly1, SCREEN_SURFACE_Z).uv(uLeft, v1).color(1.f, 1.f, 1.f, 1.f).endVertex();
 						}
 					}
 					tesselator.end();

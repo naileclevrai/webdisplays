@@ -34,7 +34,8 @@ public final class ScreenTestPatternRenderer {
                               float unitX, float unitY, Vector2i groupOffset,
                               MultiBufferSource bufferSource, Font font, int packedLight,
                               ScreenShapeMode renderShapeMode, int curvedEdgeMask,
-                              boolean diagonalLayout, LinkedScreenGroup.Entry groupEntry, Vector2i groupSize) {
+                              boolean diagonalLayout, boolean rotateGeometry,
+                              LinkedScreenGroup.Entry groupEntry, Vector2i groupSize) {
         long time = System.currentTimeMillis();
         float scanY = (time % 4000L) / 4000f;
         float faceW = sw * 2f;
@@ -70,7 +71,7 @@ public final class ScreenTestPatternRenderer {
             drawCrosshair(builder, poseStack, 0.506f, sw, sh);
         tesselator.end();
 
-        drawLabels(poseStack, bufferSource, font, packedLight, scr, sw, sh, groupOffset, diagonalLayout);
+        drawLabels(poseStack, bufferSource, font, packedLight, scr, sw, sh, groupOffset, diagonalLayout, rotateGeometry);
     }
 
     public static void renderDiagonalCellPattern(BufferBuilder builder, PoseStack poseStack, ScreenPieceType piece,
@@ -84,7 +85,7 @@ public final class ScreenTestPatternRenderer {
 
     public static void renderDiagonalLabels(PoseStack poseStack, MultiBufferSource bufferSource, Font font,
                                             int packedLight, ScreenData scr, float sw, float sh) {
-        drawLabels(poseStack, bufferSource, font, packedLight, scr, sw, sh, null, true);
+        drawLabels(poseStack, bufferSource, font, packedLight, scr, sw, sh, null, true, true);
     }
 
     private static void renderCellPattern(BufferBuilder builder, PoseStack poseStack, ScreenPieceType piece,
@@ -187,7 +188,8 @@ public final class ScreenTestPatternRenderer {
         return dx * dx + dy * dy;
     }
 
-    private static float[] samplePattern(float nx, float ny, float scanY) {
+    /** Sample broadcast test-pattern color at normalized UV (0..1). */
+    public static float[] samplePattern(float nx, float ny, float scanY) {
         float r, g, b;
 
         if (nx < 0.11f) {
@@ -242,7 +244,7 @@ public final class ScreenTestPatternRenderer {
 
     private static void drawLabels(PoseStack poseStack, MultiBufferSource bufferSource, Font font,
                                  int packedLight, ScreenData scr, float sw, float sh, Vector2i groupOffset,
-                                 boolean diagonalLayout) {
+                                 boolean diagonalLayout, boolean rotateGeometry) {
         String role;
         if (scr.isLinked()) {
             if (diagonalLayout)
@@ -266,7 +268,8 @@ public final class ScreenTestPatternRenderer {
         poseStack.pushPose();
         float textScale = Math.min(sw, sh) * 0.045f;
         poseStack.translate(0, 0, 0.508f);
-        poseStack.mulPose(Axis.ZP.rotationDegrees(scr.rotation != null ? scr.rotation.angle : 0));
+        if (rotateGeometry && scr.rotation != null)
+            poseStack.mulPose(Axis.ZP.rotationDegrees(scr.rotation.angle));
         poseStack.scale(textScale, -textScale, textScale);
 
         int y = -14;

@@ -5,7 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.montoyo.wd.WebDisplays;
 import net.montoyo.wd.client.ClientProxy;
-import net.montoyo.wd.config.ClientConfig;
+import net.montoyo.wd.client.ScreenLodHelper;
 import net.montoyo.wd.config.CommonConfig;
 import net.montoyo.wd.entity.ScreenBlockEntity;
 import net.montoyo.wd.entity.ScreenData;
@@ -14,6 +14,8 @@ import net.montoyo.wd.utilities.data.BlockSide;
 import net.montoyo.wd.utilities.link.DiagonalCornerHelper;
 import net.montoyo.wd.utilities.data.Rotation;
 import net.montoyo.wd.utilities.data.ScreenLinkMode;
+import net.montoyo.wd.utilities.link.CylinderScreenHelper;
+import net.montoyo.wd.utilities.link.RoundScreenHelper;
 import net.montoyo.wd.utilities.math.Vector2i;
 import net.montoyo.wd.utilities.math.Vector3i;
 
@@ -31,6 +33,8 @@ public final class LinkedScreenGroup {
         public int rawX;
         public int rawY;
         public int chainIndex;
+        /** 0..3 for round groups ({@link RoundScreenHelper#FACE_ORDER}). */
+        public int faceIndex = -1;
         public final Vector2i offset = new Vector2i();
         /** {@link DiagonalCornerHelper#ROUND_TL} / {@link DiagonalCornerHelper#ROUND_TR} aux joints */
         public int curvedEdgeMask;
@@ -50,6 +54,11 @@ public final class LinkedScreenGroup {
     private Vector2i resolution = new Vector2i(1, 1);
     private Vector2i effectiveResolution = new Vector2i(1, 1);
     private boolean diagonalLayout;
+    private boolean roundLayout;
+    private boolean cylinderLayout;
+    private CylinderScreenHelper.CylinderParams cylinderParams;
+    private boolean tileUv;
+    private float lastAppliedLod = -1f;
     private int lastBrowserWidth = -1;
     private int lastBrowserHeight = -1;
     private int lastLayoutWidth = -1;
@@ -78,35 +87,55 @@ public final class LinkedScreenGroup {
         if (origin != null && origin.screen.linkMode != null)
             mode = origin.screen.linkMode;
 
-        BlockSide side = key.side;
-        for (Entry entry : entries) {
-            BlockPos pos = entry.blockEntity.getBlockPos();
-            Vector3i shapeOrigin = new Vector3i(pos);
-            if (entry.blockEntity.getLevel() != null && CommonConfig.Screen.keepShapeOnChange) {
-                Vector3i found = ScreenShape.findConnectedOrigin(
-                    entry.blockEntity.getLevel(),
-                    pos,
-                    entry.screen.side,
-                    CommonConfig.Screen.maxScreenSizeX,
-                    CommonConfig.Screen.maxScreenSizeY
-                );
-                if (found != null)
-                    shapeOrigin = found;
-            }
-            entry.rawX = shapeOrigin.x * side.right.x + shapeOrigin.y * side.right.y + shapeOrigin.z * side.right.z;
-            entry.rawY = shapeOrigin.x * side.up.x + shapeOrigin.y * side.up.y + shapeOrigin.z * side.up.z;
-        }
+        roundLayout = false;
+        cylinderLayout = false;
+        cylinderParams = null;
+        tileUv = false;
+        diagonalLayout = false;
 
-        if (DiagonalCornerHelper.isDiagonalChain(entries, side)) {
-            DiagonalCornerHelper.applyDiagonalLayout(entries, side);
-            size = new Vector2i(
-                    DiagonalCornerHelper.diagonalCanvasWidth(entries),
-                    DiagonalCornerHelper.diagonalCanvasHeight(entries)
-            );
-            diagonalLayout = true;
+        if (mode.isRound()) {
+            CylinderScreenHelper.CylinderParams cyl = new CylinderScreenHelper.CylinderParams();
+            if (CylinderScreenHelper.detectCylinder(entries, cyl)) {
+                tileUv = mode == ScreenLinkMode.ROUND_TILE;
+                CylinderScreenHelper.applyCylinderLayout(entries, cyl, tileUv);
+                size = CylinderScreenHelper.cylinderCanvasSize(cyl, tileUv);
+                cylinderParams = cyl;
+                cylinderLayout = true;
+                roundLayout = true;
+            } else {
+                RoundScreenHelper.LayoutResult round = RoundScreenHelper.applyRoundLayout(entries, mode);
+                size = round.size;
+                tileUv = round.tileUv;
+                roundLayout = true;
+            }
         } else {
-            diagonalLayout = false;
-            if (mode == ScreenLinkMode.SPACED) {
+            BlockSide side = key.side != null ? key.side : (entries.isEmpty() ? BlockSide.SOUTH : entries.get(0).screen.side);
+            for (Entry entry : entries) {
+                BlockPos pos = entry.blockEntity.getBlockPos();
+                Vector3i shapeOrigin = new Vector3i(pos);
+                if (entry.blockEntity.getLevel() != null && CommonConfig.Screen.keepShapeOnChange) {
+                    Vector3i found = ScreenShape.findConnectedOrigin(
+                        entry.blockEntity.getLevel(),
+                        pos,
+                        entry.screen.side,
+                        CommonConfig.Screen.maxScreenSizeX,
+                        CommonConfig.Screen.maxScreenSizeY
+                    );
+                    if (found != null)
+                        shapeOrigin = found;
+                }
+                entry.rawX = shapeOrigin.x * side.right.x + shapeOrigin.y * side.right.y + shapeOrigin.z * side.right.z;
+                entry.rawY = shapeOrigin.x * side.up.x + shapeOrigin.y * side.up.y + shapeOrigin.z * side.up.z;
+            }
+
+            if (DiagonalCornerHelper.isDiagonalChain(entries, side)) {
+                DiagonalCornerHelper.applyDiagonalLayout(entries, side);
+                size = new Vector2i(
+                        DiagonalCornerHelper.diagonalCanvasWidth(entries),
+                        DiagonalCornerHelper.diagonalCanvasHeight(entries)
+                );
+                diagonalLayout = true;
+            } else if (mode == ScreenLinkMode.SPACED) {
                 computeSpacedLayout();
             } else {
                 computeJoinedLayout();
@@ -114,6 +143,7 @@ public final class LinkedScreenGroup {
         }
 
         computeResolution();
+        lastAppliedLod = -1f;
         needsBrowserSync = true;
     }
 
@@ -131,6 +161,31 @@ public final class LinkedScreenGroup {
 
     public boolean isDiagonalLayout() {
         return diagonalLayout;
+    }
+
+    public boolean isRoundLayout() {
+        return roundLayout;
+    }
+
+    public boolean isCylinderLayout() {
+        return cylinderLayout;
+    }
+
+    public CylinderScreenHelper.CylinderParams getCylinderParams() {
+        return cylinderParams;
+    }
+
+    public boolean isTileUv() {
+        return tileUv;
+    }
+
+    public void refreshLodIfNeeded() {
+        float lod = (float) ScreenLodHelper.lodFactor(ScreenLodHelper.distanceToGroup(this));
+        if (lastAppliedLod >= 0f && Math.abs(lod - lastAppliedLod) < 0.01f)
+            return;
+        lastAppliedLod = lod;
+        effectiveResolution = computeEffectiveResolution(resolution, ScreenLodHelper.combinedQualityScale(this));
+        needsBrowserSync = true;
     }
 
     public java.util.List<Entry> getEntriesSorted() {
@@ -152,13 +207,23 @@ public final class LinkedScreenGroup {
         return dst;
     }
 
+    private Rotation groupRotation() {
+        if (key.rotation != null)
+            return key.rotation;
+        if (origin != null && origin.screen != null && origin.screen.rotation != null)
+            return origin.screen.rotation;
+        if (!entries.isEmpty() && entries.get(0).screen != null && entries.get(0).screen.rotation != null)
+            return entries.get(0).screen.rotation;
+        return Rotation.ROT_0;
+    }
+
     public void resizeBrowser(MCEFBrowser browser) {
         if (browser == null)
             return;
 
         int width = effectiveResolution.x;
         int height = effectiveResolution.y;
-        if (key.rotation.isVertical) {
+        if (groupRotation().isVertical) {
             int tmp = width;
             width = height;
             height = tmp;
@@ -173,7 +238,6 @@ public final class LinkedScreenGroup {
             browser.resize(width, height);
             lastBrowserWidth = width;
             lastBrowserHeight = height;
-            net.montoyo.wd.client.browser.BrowserFillManager.apply(browser);
         }
     }
 
@@ -239,7 +303,8 @@ public final class LinkedScreenGroup {
             return;
 
         ScreenData originScreen = origin.screen;
-        if (originScreen.browser == null && isGroupInLoadRange())
+        // Cylindre / round : créer dès qu'on rend l'origin (évite « ça démarre pas »)
+        if (originScreen.browser == null && (cylinderLayout || roundLayout || isGroupInLoadRange()))
             originScreen.createOwnedBrowser(origin.blockEntity, true);
 
         if (originScreen.browser == null)
@@ -436,7 +501,7 @@ public final class LinkedScreenGroup {
         int baseY = pxPerCellY * Math.max(1, size.y);
 
         resolution = new Vector2i(baseX, baseY);
-        effectiveResolution = computeEffectiveResolution(resolution);
+        effectiveResolution = computeEffectiveResolution(resolution, ScreenLodHelper.combinedQualityScale(this));
 
         if (size.x != lastLayoutWidth || size.y != lastLayoutHeight) {
             lastLayoutWidth = size.x;
@@ -445,10 +510,9 @@ public final class LinkedScreenGroup {
         }
     }
 
-    private static Vector2i computeEffectiveResolution(Vector2i base) {
-        double scale = ClientConfig.screenQualityScale;
-        int scaledX = (int) Math.round(base.x * scale);
-        int scaledY = (int) Math.round(base.y * scale);
+    private static Vector2i computeEffectiveResolution(Vector2i base, double qualityScale) {
+        int scaledX = (int) Math.round(base.x * qualityScale);
+        int scaledY = (int) Math.round(base.y * qualityScale);
         if (scaledX < 1)
             scaledX = 1;
         if (scaledY < 1)
